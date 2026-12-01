@@ -1,0 +1,57 @@
+name: MENOSS CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Obtener codigo
+        uses: actions/checkout@v4
+
+      - name: Configurar Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+
+      - name: Compilacion
+        run: mvn -B -DskipTests package
+
+      - name: Levantar MENOSS en segundo plano
+        run: |
+          nohup java -jar target/menoss-*.jar > app.log 2>&1 &
+          for i in $(seq 1 60); do curl -sf http://localhost:8080/ > /dev/null && break; sleep 1; done
+
+      - name: Pruebas JUnit y Selenium
+        run: mvn -B test
+
+      - name: Configurar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Instalar Playwright
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium firefox webkit
+
+      - name: Pruebas Playwright (20 casos x 3 navegadores)
+        run: npx playwright test
+
+      - name: Generacion de resultados
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: reportes-menoss
+          path: |
+            target/surefire-reports/
+            playwright-report/
+            test-results/
+            app.log
